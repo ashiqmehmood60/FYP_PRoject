@@ -1,0 +1,6 @@
+{
+  "name": "Smart Farm",
+  "description": "Smart Automated Agriculture Control System for monitoring soil moisture, temperature, humidity, and irrigation pumps with Firebase Auth, Cloud Firestore, Demo Mode, and ESP32 setup.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

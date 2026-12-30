@@ -1,0 +1,99 @@
+{
+  "entities": {
+    "Garden": {
+      "title": "Garden",
+      "description": "A user-owned farm or home garden containing one or more smart irrigation devices.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "name": { "type": "string", "description": "Display name of the garden (1-60 chars)." },
+        "location": { "type": "string", "description": "Optional location label (0-80 chars)." },
+        "cropName": { "type": "string", "description": "Optional crop label (0-60 chars)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "name", "createdAt", "updatedAt"]
+    },
+    "Device": {
+      "title": "Device",
+      "description": "An ESP32 irrigation controller with a secret device key, watering thresholds, and latest sensor state.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "gardenId": { "type": "string", "description": "Parent garden document ID." },
+        "name": { "type": "string", "description": "Device display name (1-60 chars)." },
+        "deviceKey": { "type": "string", "description": "Secret key used by ESP32 or Demo Mode to post readings (12-64 chars)." },
+        "mode": { "type": "string", "enum": ["AUTO", "MANUAL"], "description": "Irrigation control mode." },
+        "manualPumpOn": { "type": "boolean", "description": "Requested pump command when mode is MANUAL." },
+        "startThreshold": { "type": "integer", "description": "Start watering when soil moisture drops below this % (5-90, must be < stopThreshold)." },
+        "stopThreshold": { "type": "integer", "description": "Stop watering when soil moisture rises above this % (10-95, must be > startThreshold)." },
+        "lastSoilMoisture": { "type": "integer", "description": "Most recent soil moisture reading (0-100)." },
+        "lastTemperature": { "type": "number", "description": "Most recent air temperature reading in Celsius (-20 to 70)." },
+        "lastHumidity": { "type": "integer", "description": "Most recent air humidity reading (0-100)." },
+        "lastPumpOn": { "type": "boolean", "description": "Whether the pump was reported ON in the last reading." },
+        "lastSensorOk": { "type": "boolean", "description": "Whether the soil moisture sensor reported healthy status." },
+        "demoMode": { "type": "boolean", "description": "True when the latest reading came from the Demo Mode simulator." },
+        "lastSeenAt": { "type": "string", "format": "date-time", "description": "Server timestamp of the latest reading." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "gardenId", "name", "deviceKey", "mode", "manualPumpOn", "startThreshold", "stopThreshold", "lastPumpOn", "lastSensorOk", "demoMode", "createdAt", "updatedAt"]
+    },
+    "Reading": {
+      "title": "Reading",
+      "description": "A single soil moisture, temperature, humidity, and pump snapshot from an ESP32 or Demo Mode.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "deviceId": { "type": "string", "description": "Source device document ID." },
+        "gardenId": { "type": "string", "description": "Parent garden document ID." },
+        "soilMoisture": { "type": "integer", "description": "Soil moisture percentage (0-100)." },
+        "temperature": { "type": "number", "description": "Air temperature in Celsius (-20 to 70)." },
+        "humidity": { "type": "integer", "description": "Air humidity percentage (0-100)." },
+        "pumpOn": { "type": "boolean", "description": "Pump running state during this reading." },
+        "sensorOk": { "type": "boolean", "description": "False if soil moisture sensor failed." },
+        "demoData": { "type": "boolean", "description": "True for simulated Demo Mode data." },
+        "recordedAt": { "type": "string", "format": "date-time", "description": "Timestamp used for 24h/7d/30d history charts (FieldValue.serverTimestamp())." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "deviceId", "gardenId", "soilMoisture", "temperature", "humidity", "pumpOn", "sensorOk", "demoData", "recordedAt", "createdAt"]
+    },
+    "Alert": {
+      "title": "Alert",
+      "description": "An actionable warning for very dry soil, offline device (>30s), or sensor failure.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "deviceId": { "type": "string", "description": "Related device document ID." },
+        "gardenId": { "type": "string", "description": "Related garden document ID." },
+        "type": { "type": "string", "enum": ["DRY_SOIL", "OFFLINE", "SENSOR_FAILURE"], "description": "Alert category." },
+        "title": { "type": "string", "description": "Short farmer-friendly alert title (1-80 chars)." },
+        "message": { "type": "string", "description": "Plain-language explanation (1-240 chars)." },
+        "severity": { "type": "string", "enum": ["WARNING", "CRITICAL"], "description": "Urgency level." },
+        "demoData": { "type": "boolean", "description": "True if triggered by Demo Mode." },
+        "acknowledged": { "type": "boolean", "description": "True once the user marks the alert as seen." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "deviceId", "gardenId", "type", "title", "message", "severity", "demoData", "acknowledged", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/gardens/{gardenId}": {
+      "schema": { "$ref": "#/entities/Garden" },
+      "description": "Per-user gardens collection isolated by userId path wildcard."
+    },
+    "/users/{userId}/devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/Device" },
+      "description": "Per-user ESP32 controller devices and irrigation settings."
+    },
+    "/users/{userId}/readings/{readingId}": {
+      "schema": { "$ref": "#/entities/Reading" },
+      "description": "Per-user sensor readings history."
+    },
+    "/users/{userId}/alerts/{alertId}": {
+      "schema": { "$ref": "#/entities/Alert" },
+      "description": "Per-user system alerts for dry soil, offline status, and sensor faults."
+    }
+  }
+}

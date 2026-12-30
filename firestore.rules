@@ -1,0 +1,209 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default-deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidGarden(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+             (!('location' in data) || (data.location is string && data.location.size() <= 80)) &&
+             (!('cropName' in data) || (data.cropName is string && data.cropName.size() <= 60)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDevice(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.gardenId is string && isValidId(data.gardenId) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+             data.deviceKey is string && data.deviceKey.size() >= 12 && data.deviceKey.size() <= 64 &&
+             data.deviceKey.matches('^[a-zA-Z0-9_\\-]+$') &&
+             data.mode in ['AUTO', 'MANUAL'] &&
+             data.manualPumpOn is bool &&
+             data.startThreshold is int && data.startThreshold >= 5 && data.startThreshold <= 90 &&
+             data.stopThreshold is int && data.stopThreshold >= 10 && data.stopThreshold <= 95 &&
+             data.startThreshold < data.stopThreshold &&
+             (!('lastSoilMoisture' in data) || (data.lastSoilMoisture is int && data.lastSoilMoisture >= 0 && data.lastSoilMoisture <= 100)) &&
+             (!('lastTemperature' in data) || (data.lastTemperature is number && data.lastTemperature >= -20 && data.lastTemperature <= 70)) &&
+             (!('lastHumidity' in data) || (data.lastHumidity is int && data.lastHumidity >= 0 && data.lastHumidity <= 100)) &&
+             data.lastPumpOn is bool &&
+             data.lastSensorOk is bool &&
+             data.demoMode is bool &&
+             (!('lastSeenAt' in data) || isValidTimestamp(data.lastSeenAt)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidReading(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.deviceId is string && isValidId(data.deviceId) &&
+             data.gardenId is string && isValidId(data.gardenId) &&
+             data.soilMoisture is int && data.soilMoisture >= 0 && data.soilMoisture <= 100 &&
+             data.temperature is number && data.temperature >= -20 && data.temperature <= 70 &&
+             data.humidity is int && data.humidity >= 0 && data.humidity <= 100 &&
+             data.pumpOn is bool &&
+             data.sensorOk is bool &&
+             data.demoData is bool &&
+             isValidTimestamp(data.recordedAt) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidAlert(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.deviceId is string && isValidId(data.deviceId) &&
+             data.gardenId is string && isValidId(data.gardenId) &&
+             data.type in ['DRY_SOIL', 'OFFLINE', 'SENSOR_FAILURE'] &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 240 &&
+             data.severity in ['WARNING', 'CRITICAL'] &&
+             data.demoData is bool &&
+             data.acknowledged is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId} {
+
+      // Gardens subcollection
+      match /gardens/{gardenId} {
+        allow get: if isOwner(userId) && isValidId(gardenId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(gardenId) &&
+                         isValidGarden(incoming(), userId) &&
+                         incoming().keys().hasAll(['userId', 'name', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'location', 'cropName', 'createdAt', 'updatedAt']);
+        allow update: if isOwner(userId) &&
+                         isValidId(gardenId) &&
+                         isValidGarden(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'location', 'cropName', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(gardenId);
+      }
+
+      // Devices subcollection
+      match /devices/{deviceId} {
+        allow get: if isOwner(userId) && isValidId(deviceId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(deviceId) &&
+                         isValidDevice(incoming(), userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'gardenId', 'name', 'deviceKey', 'mode',
+                           'manualPumpOn', 'startThreshold', 'stopThreshold',
+                           'lastPumpOn', 'lastSensorOk', 'demoMode',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'gardenId', 'name', 'deviceKey', 'mode',
+                           'manualPumpOn', 'startThreshold', 'stopThreshold',
+                           'lastSoilMoisture', 'lastTemperature', 'lastHumidity',
+                           'lastPumpOn', 'lastSensorOk', 'demoMode', 'lastSeenAt',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         exists(/databases/$(database)/documents/users/$(userId)/gardens/$(incoming().gardenId));
+        allow update: if isOwner(userId) &&
+                         isValidId(deviceId) &&
+                         isValidDevice(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           // Action: Rename or regenerate device key
+                           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'deviceKey', 'updatedAt']) ||
+                           // Action: Change irrigation mode, manual command, or thresholds
+                           incoming().diff(existing()).affectedKeys().hasOnly(['mode', 'manualPumpOn', 'startThreshold', 'stopThreshold', 'updatedAt']) ||
+                           // Action: Ingest reading snapshot (live or Demo Mode)
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'lastSoilMoisture', 'lastTemperature', 'lastHumidity',
+                             'lastPumpOn', 'lastSensorOk', 'demoMode', 'lastSeenAt', 'updatedAt'
+                           ])
+                         );
+        allow delete: if isOwner(userId) && isValidId(deviceId);
+      }
+
+      // Readings subcollection (append-only history, owner can delete when cleaning up device)
+      match /readings/{readingId} {
+        allow get: if isOwner(userId) && isValidId(readingId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(readingId) &&
+                         isValidReading(incoming(), userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'deviceId', 'gardenId', 'soilMoisture',
+                           'temperature', 'humidity', 'pumpOn', 'sensorOk',
+                           'demoData', 'recordedAt', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'deviceId', 'gardenId', 'soilMoisture',
+                           'temperature', 'humidity', 'pumpOn', 'sensorOk',
+                           'demoData', 'recordedAt', 'createdAt'
+                         ]);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(readingId);
+      }
+
+      // Alerts subcollection
+      match /alerts/{alertId} {
+        allow get: if isOwner(userId) && isValidId(alertId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(alertId) &&
+                         isValidAlert(incoming(), userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'deviceId', 'gardenId', 'type', 'title',
+                           'message', 'severity', 'demoData', 'acknowledged',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'deviceId', 'gardenId', 'type', 'title',
+                           'message', 'severity', 'demoData', 'acknowledged',
+                           'createdAt', 'updatedAt'
+                         ]);
+        allow update: if isOwner(userId) &&
+                         isValidId(alertId) &&
+                         isValidAlert(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().deviceId == existing().deviceId &&
+                         incoming().gardenId == existing().gardenId &&
+                         incoming().type == existing().type &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['acknowledged', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(alertId);
+      }
+    }
+  }
+}
